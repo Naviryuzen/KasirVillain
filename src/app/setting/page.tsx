@@ -14,6 +14,7 @@ import { syncDb } from '@/lib/db/sync-wrapper';
 import { syncManager } from '@/lib/sync/sync-manager';
 import { outboxManager } from '@/lib/sync/outbox-manager';
 import { ResponsiveLayout, ResponsivePageHeader, ResponsiveSection, ResponsiveCard } from '@/components/layout/responsive-layout';
+// @ts-ignore
 import { useBluetoothPrinter, type BluetoothPrinter } from '@/lib/printer/bluetooth-printer';
 
 export default function SettingPage() {

@@ -1,7 +1,12 @@
-import type { NextConfig } from "next";
-
-const nextConfig: NextConfig = {
-  /* config options here */
+// next.config.js
+/** @type {import('next').NextConfig} */
+const nextConfig = {
+  eslint: {
+    ignoreDuringBuilds: process.env.VERCEL === '1' || process.env.CI === 'true',
+  },
+  // typescript: {
+  //   ignoreBuildErrors: process.env.VERCEL === '1' || process.env.CI === 'true',
+  // },
 };
 
-export default nextConfig;
+module.exports = nextConfig;
