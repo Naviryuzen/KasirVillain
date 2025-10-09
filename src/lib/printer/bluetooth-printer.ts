@@ -1,3 +1,33 @@
+// --- Minimal Web Bluetooth type shims for SSR/Node builds -------------------
+// These shims satisfy TypeScript when DOM/Web Bluetooth libs are unavailable.
+// If @types/web-bluetooth is installed, these will harmlessly merge.
+declare global {
+  type BluetoothServiceUUID = number | string;
+
+  interface BluetoothRequestDeviceOptions {
+    filters?: Array<{
+      services?: BluetoothServiceUUID[];
+      name?: string;
+      namePrefix?: string;
+    }>;
+    optionalServices?: BluetoothServiceUUID[];
+    acceptAllDevices?: boolean;
+  }
+
+  interface BluetoothRemoteGATTServer {
+    connected: boolean;
+    connect(): Promise<BluetoothRemoteGATTServer>;
+    disconnect(): void;
+  }
+
+  interface BluetoothDevice {
+    id: string;
+    name?: string;
+    gatt?: BluetoothRemoteGATTServer | null;
+  }
+}
+// ---------------------------------------------------------------------------
+
 'use client';
 
 import { Capacitor } from '@capacitor/core';
@@ -450,3 +480,5 @@ export function useBluetoothPrinter() {
     printReceipt
   };
 }
+
+export {};
