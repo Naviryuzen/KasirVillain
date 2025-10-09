@@ -1,3 +1,4 @@
+'use client';
 // --- Minimal Web Bluetooth type shims for SSR/Node builds -------------------
 // These shims satisfy TypeScript when DOM/Web Bluetooth libs are unavailable.
 // If @types/web-bluetooth is installed, these will harmlessly merge.
@@ -27,9 +28,6 @@ declare global {
   }
 }
 // ---------------------------------------------------------------------------
-
-'use client';
-
 import { Capacitor } from '@capacitor/core';
 import { useState } from 'react';
 
