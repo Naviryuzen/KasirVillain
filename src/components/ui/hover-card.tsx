@@ -1,0 +1,46 @@
+"use client"
+
+import * as React from "react"
+import * as HoverCardPrimitive from "@radix-ui/react-hover-card"
+
+import { cn } from "@/lib/utils"
+
+const HoverCard = HoverCardPrimitive.Root
+
+const HoverCardTrigger = HoverCardPrimitive.Trigger
+
+const HoverCardContent = React.forwardRef<
+  React.ElementRef<typeof HoverCardPrimitive.Content>,
+  React.ComponentPropsWithoutRef<typeof HoverCardPrimitive.Content>
+>(({ className, align = "center", sideOffset = 4, ...props }, ref) => (
+  <HoverCardPrimitive.Content
+    ref={ref}
+    align={align}
+    sideOffset={sideOffset}
+    className={cn(
+      "z-50 w-64 rounded-lg border border-border bg-card/95 backdrop-blur-md p-4 text-foreground shadow-modern-lg transition-all-300 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
+      className
+    )}
+    {...props}
+  />
+))
+HoverCardContent.displayName = HoverCardPrimitive.Content.displayName
+
+const HoverCardPortal = HoverCardPrimitive.Portal
+
+const HoverCardArrow = React.forwardRef<
+  React.ElementRef<typeof HoverCardPrimitive.Arrow>,
+  React.ComponentPropsWithoutRef<typeof HoverCardPrimitive.Arrow>
+>(({ className, ...props }, ref) => (
+  <HoverCardPrimitive.Arrow
+    ref={ref}
+    className={cn(
+      "z-50 h-2 w-2 rotate-45 border border-border bg-card/95 backdrop-blur-sm",
+      className
+    )}
+    {...props}
+  />
+))
+HoverCardArrow.displayName = HoverCardPrimitive.Arrow.displayName
+
+export { HoverCard, HoverCardPortal, HoverCardTrigger, HoverCardContent, HoverCardArrow }
