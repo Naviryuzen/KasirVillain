@@ -103,7 +103,7 @@ export class CameraBarcodeScanner implements BarcodeScanner {
     }
 
     if (this.reader) {
-      this.reader.reset();
+      // No reset() in @zxing/browser; stopping via controls and media tracks is sufficient.
       this.reader = null;
     }
 
