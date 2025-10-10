@@ -192,6 +192,7 @@ export default function LayananPage() {
         <ResponsivePageHeader
           title="Layanan"
           description="Kelola daftar layanan Anda"
+          className="px-0.5"
           actions={
             <>
               <SyncStatus />

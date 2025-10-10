@@ -1,6 +1,7 @@
 ﻿import { NextRequest, NextResponse } from 'next/server';
 import { createHash } from 'crypto';
 import { supabaseAdmin, isValidSupabaseConfig } from '@/lib/db/supabase';
+import { withTenantValidation, TenantRequest } from '@/lib/middleware/tenant-context';
 
 const DEMO_TENANT_UUID = '00000000-0000-0000-0000-000000000001';
 const HASH_SALT = 'kasirpos-salt';
@@ -35,24 +36,20 @@ function normalizeTenantId(rawTenantId: string): string {
 }
 
 // GET - Retrieve settings for a tenant
-export async function GET(request: NextRequest) {
+export const GET = withTenantValidation(async (request: TenantRequest) => {
   try {
     const { searchParams } = new URL(request.url);
-    const tenantId = searchParams.get('tenantId');
+    const requestedTenantId = searchParams.get('tenantId');
+    const { tenantId } = request.tenantContext;
 
-    if (!tenantId) {
-      return NextResponse.json({ error: 'Tenant ID is required' }, { status: 400 });
+    // Validate that the requested tenantId matches the authenticated user's tenant
+    if (requestedTenantId && requestedTenantId !== tenantId) {
+      return NextResponse.json({ error: 'Access denied: tenant mismatch' }, { status: 403 });
     }
 
     if (!supabaseAdmin) {
       console.error('[settings] Supabase admin client not available');
       console.error('   Valid config:', isValidSupabaseConfig());
-      console.error('   Environment URL:', process.env.NEXT_PUBLIC_SUPABASE_URL ? 'Set' : 'Not set');
-      console.error('   Environment Anon Key:', process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ? 'Set' : 'Not set');
-      console.error(
-        '   Environment Service Key:',
-        typeof window === 'undefined' && process.env.SUPABASE_SERVICE_ROLE_KEY ? 'Set' : 'Not set'
-      );
       return NextResponse.json(
         {
           error: 'Supabase admin client not available',
@@ -96,16 +93,24 @@ export async function GET(request: NextRequest) {
     console.error('Error in GET /api/settings:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
-}
+});
 // POST - Create or update settings for a tenant
-export async function POST(request: NextRequest) {
+export const POST = withTenantValidation(async (request: TenantRequest) => {
   try {
     const body = await request.json();
-    const { tenantId, settings } = body;
+    const { settings } = body;
+    const { tenantId } = request.tenantContext;
 
-    if (!tenantId || !settings) {
+    // Don't allow tenantId to be overridden in the request body
+    if (body.tenantId && body.tenantId !== tenantId) {
       return NextResponse.json({
-        error: 'Missing required fields: tenantId, settings'
+        error: 'Tenant ID cannot be specified in request'
+      }, { status: 403 });
+    }
+
+    if (!settings) {
+      return NextResponse.json({
+        error: 'Missing required field: settings'
       }, { status: 400 });
     }
 
@@ -119,6 +124,13 @@ export async function POST(request: NextRequest) {
     }
 
     const normalizedTenantId = normalizeTenantId(tenantId);
+
+    // Ensure tenant_id is included in the settings
+    const settingsWithTenant = {
+      ...settings,
+      tenant_id: normalizedTenantId,
+      updated_at: new Date().toISOString()
+    };
     const timestamp = new Date().toISOString();
 
     console.log(
@@ -209,4 +221,4 @@ export async function POST(request: NextRequest) {
       details: error
     }, { status: 500 });
   }
-}
+});

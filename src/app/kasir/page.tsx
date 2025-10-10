@@ -355,6 +355,7 @@ export default function KasirPage() {
         <ResponsivePageHeader
           title="Kasir"
           description="Pilih produk atau layanan untuk transaksi"
+          className="px-0.5"
           actions={
             <>
               <SyncStatus />

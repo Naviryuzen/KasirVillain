@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
+import { withTenantValidation, createTenantScopedClient, withTenantFilter, TenantRequest } from '@/lib/middleware/tenant-context';
 
 const SYNC_TABLES = ['products', 'services', 'customers', 'transactions', 'app_settings'] as const;
 type SyncTable = (typeof SYNC_TABLES)[number];
@@ -420,7 +421,7 @@ async function applyChangesDirectly(tableName: string, changes: Change[], tenant
   return results;
 }
 
-export async function POST(request: NextRequest) {
+export const POST = withTenantValidation(async (request: TenantRequest) => {
   try {
     let body: Record<string, any>;
     try {
@@ -430,19 +431,34 @@ export async function POST(request: NextRequest) {
       throw new HttpError('Invalid request body', 400);
     }
 
-    const { tenantId, lastServerSeq } = body;
+    const { lastServerSeq, tenantId: clientTenantId } = body;
+    const { tenantId: authTenantId } = request.tenantContext;
 
-    if (!tenantId || typeof tenantId !== 'string') {
-      throw new HttpError('Missing tenantId', 400);
+    // Log the tenant IDs for debugging
+    console.log('[sync] Tenant IDs:', {
+      clientTenantId,
+      authTenantId,
+      match: clientTenantId === authTenantId
+    });
+
+    // Validate that the provided tenantId matches the authenticated user's tenant
+    if (clientTenantId && clientTenantId !== authTenantId) {
+      console.error('[sync] Tenant ID mismatch:', {
+        client: clientTenantId,
+        auth: authTenantId
+      });
+      throw new HttpError('Tenant ID mismatch', 403);
     }
+    
+    // Use the authenticated tenant ID for all operations
+    const tenantId = authTenantId;
 
     const token = extractBearerToken(request);
     if (!token) {
       throw new HttpError('Missing or invalid authorization header', 401);
     }
 
-    const actualTenantId = await resolveTenantId(tenantId, token);
-    const changes = await fetchTenantChanges(actualTenantId, lastServerSeq);
+    const changes = await fetchTenantChanges(tenantId, lastServerSeq);
 
     return NextResponse.json({ data: changes });
   } catch (error) {
@@ -452,9 +468,9 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ error: message }, { status });
   }
-}
+});
 
-export async function PUT(request: NextRequest) {
+export const PUT = withTenantValidation(async (request: TenantRequest) => {
   try {
     let body: Record<string, any>;
     try {
@@ -464,11 +480,27 @@ export async function PUT(request: NextRequest) {
       throw new HttpError('Invalid request body', 400);
     }
 
-    const { tenantId, tableName, changes } = body;
+    const { tableName, changes, tenantId: clientTenantId } = body;
+    const { tenantId: authTenantId } = request.tenantContext;
 
-    if (!tenantId || typeof tenantId !== 'string') {
-      throw new HttpError('Missing tenantId', 400);
+    // Log the tenant IDs for debugging
+    console.log('[sync] PUT Tenant IDs:', {
+      clientTenantId,
+      authTenantId,
+      match: clientTenantId === authTenantId
+    });
+
+    // Validate that the provided tenantId matches the authenticated user's tenant
+    if (clientTenantId && clientTenantId !== authTenantId) {
+      console.error('[sync] PUT Tenant ID mismatch:', {
+        client: clientTenantId,
+        auth: authTenantId
+      });
+      throw new HttpError('Tenant ID mismatch', 403);
     }
+    
+    // Use the authenticated tenant ID for all operations
+    const tenantId = authTenantId;
 
     if (!tableName || typeof tableName !== 'string') {
       throw new HttpError('Missing tableName', 400);
@@ -476,30 +508,24 @@ export async function PUT(request: NextRequest) {
 
     const normalizedChanges = sanitizeChanges(changes, tableName);
 
-    const token = extractBearerToken(request);
-    if (!token) {
-      throw new HttpError('Missing or invalid authorization header', 401);
-    }
-
-    const actualTenantId = await resolveTenantId(tenantId, token);
-
     if (normalizedChanges.length === 0) {
       return NextResponse.json({ success: true, data: [] });
     }
 
-    const tenantScopedChanges = attachTenantContextToChanges(normalizedChanges, tableName, actualTenantId);
+    // Force all changes to use the authenticated tenant's ID
+    const tenantScopedChanges = attachTenantContextToChanges(normalizedChanges, tableName, tenantId);
 
     const tablesRequiringDirectApply = new Set<SyncTable>(['services']);
     const shouldUseDirectApply = tablesRequiringDirectApply.has(tableName as SyncTable);
 
     if (!shouldUseDirectApply) {
-      const rpcResult = await attemptRpcApplyChanges(tableName, actualTenantId, tenantScopedChanges);
+      const rpcResult = await attemptRpcApplyChanges(tableName, tenantId, tenantScopedChanges);
       if (rpcResult !== null) {
         return NextResponse.json({ success: true, data: rpcResult });
       }
     }
 
-    const fallbackResults = await applyChangesDirectly(tableName, tenantScopedChanges, actualTenantId);
+    const fallbackResults = await applyChangesDirectly(tableName, tenantScopedChanges, tenantId);
     return NextResponse.json({ success: true, data: fallbackResults });
   } catch (error) {
     console.error('[sync] PUT handler failed', error);
@@ -508,4 +534,4 @@ export async function PUT(request: NextRequest) {
 
     return NextResponse.json({ error: message }, { status });
   }
-}
+});

@@ -440,30 +440,76 @@ export const appSettingsTable = {
   filter: (filterFn: any) => db.appSettings.filter(filterFn),
   orderBy: (index: string) => db.appSettings.orderBy(index),
   limit: (count: number) => db.appSettings.limit(count),
-  offset: (count: number) => db.appSettings.offset(count)
+  offset: (count: number) => db.appSettings.offset(count),
+  
+  // Special method to get settings for the current tenant
+  async getForCurrentTenant() {
+    const tenantId = syncManager().getTenantId();
+    if (!tenantId) {
+      throw new Error('User not authenticated');
+    }
+    
+    const settings = await db.appSettings.where('tenant_id').equals(tenantId).first();
+    return settings || null;
+  },
+  
+  // Special method to save settings for the current tenant
+  async saveForCurrentTenant(settings: any) {
+    const tenantId = syncManager().getTenantId();
+    if (!tenantId) {
+      throw new Error('User not authenticated');
+    }
+    
+    // Ensure tenant_id is included
+    const settingsWithTenant = {
+      ...settings,
+      tenant_id: tenantId,
+      updated_at: new Date().toISOString()
+    };
+    
+    // Check if settings already exist for this tenant
+    const existingSettings = await db.appSettings.where('tenant_id').equals(tenantId).first();
+    
+    if (existingSettings) {
+      // Update existing settings using tenant_id as primary key
+      await db.appSettings.update(tenantId, settingsWithTenant);
+      return { ...existingSettings, ...settingsWithTenant };
+    } else {
+      // Create new settings using tenant_id as primary key
+      await db.appSettings.add({
+        ...settingsWithTenant,
+        created_at: new Date().toISOString()
+      });
+      return settingsWithTenant;
+    }
+  }
 };
 
 // Export a wrapper object that replaces the direct db access
 export const syncDb = {
-  products: productsTable,
-  services: servicesTable,
-  customers: customersTable,
-  transactions: transactionsTable,
-  
-  // Pass through other tables without wrapping for now
-  transactionItems: db.transactionItems,
-  payments: db.payments,
-  stockMovements: db.stockMovements,
-  devices: db.devices,
-  appliedChanges: db.appliedChanges,
-  appSettings: appSettingsTable,
-  outbox: db.outbox,
-  
-  // Pass through other methods
-  hasAnyData: () => db.hasAnyData(),
-  getCurrentDevice: () => db.getCurrentDevice(),
-  updateDevice: (id: string, updates: any) => db.updateDevice(id, updates),
-  getLastServerSeq: () => db.getLastServerSeq(),
-  updateLastServerSeq: (seq: number) => db.updateLastServerSeq(seq),
-  cleanupDeletedRecords: () => db.cleanupDeletedRecords()
+products: productsTable,
+services: servicesTable,
+customers: customersTable,
+transactions: transactionsTable,
+
+// Pass through other tables without wrapping for now
+transactionItems: db.transactionItems,
+payments: db.payments,
+stockMovements: db.stockMovements,
+devices: db.devices,
+appliedChanges: db.appliedChanges,
+appSettings: appSettingsTable,
+outbox: db.outbox,
+
+// Convenience methods for app settings
+getAppSettings: () => appSettingsTable.getForCurrentTenant(),
+saveAppSettings: (settings: any) => appSettingsTable.saveForCurrentTenant(settings),
+
+// Pass through other methods
+hasAnyData: () => db.hasAnyData(),
+getCurrentDevice: () => db.getCurrentDevice(),
+updateDevice: (id: string, updates: any) => db.updateDevice(id, updates),
+getLastServerSeq: () => db.getLastServerSeq(),
+updateLastServerSeq: (seq: number) => db.updateLastServerSeq(seq),
+cleanupDeletedRecords: () => db.cleanupDeletedRecords()
 };

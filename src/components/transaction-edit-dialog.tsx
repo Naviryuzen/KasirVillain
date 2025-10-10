@@ -221,19 +221,17 @@ export function TransactionEditDialog({
   return (
     <Modal open={open} onOpenChange={onOpenChange}>
       <ModalContent size="xl" className="max-h-[90vh] overflow-y-auto">
-        <ModalHeader>
-          <ModalTitle className="flex items-center justify-between">
-            <span>Edit Transaksi</span>
-            {getStatusBadge(transaction.status)}
-          </ModalTitle>
+        <ModalHeader className="flex flex-row items-center justify-between">
+          <ModalTitle>Edit Transaksi</ModalTitle>
+          {getStatusBadge(transaction.status)}
         </ModalHeader>
         
         <div className="space-y-6">
           {/* Transaction Info */}
           <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center justify-between">
-                <span>Informasi Transaksi</span>
+            <CardHeader className="pt-6 pb-3">
+              <div className="flex items-center justify-between">
+                <CardTitle className="text-base">Informasi Transaksi</CardTitle>
                 <div className="flex gap-2">
                   <Button
                     variant="outline"
@@ -252,7 +250,7 @@ export function TransactionEditDialog({
                     Edit Total Dibayar
                   </Button>
                 </div>
-              </CardTitle>
+              </div>
             </CardHeader>
             <CardContent className="space-y-2">
               <div className="flex justify-between">
@@ -317,8 +315,8 @@ export function TransactionEditDialog({
 
           {/* Transaction Items */}
           <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="flex items-center gap-2">
+            <CardHeader className="pt-6 pb-3">
+              <CardTitle className="flex items-center gap-2 text-base">
                 <Package className="h-5 w-5" />
                 Item Pembelian
               </CardTitle>
@@ -353,8 +351,8 @@ export function TransactionEditDialog({
 
           {/* Payment History */}
           <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="flex items-center gap-2">
+            <CardHeader className="pt-6 pb-3">
+              <CardTitle className="flex items-center gap-2 text-base">
                 <CreditCard className="h-5 w-5" />
                 Riwayat Pembayaran
               </CardTitle>
@@ -395,12 +393,12 @@ export function TransactionEditDialog({
           {/* Process Payment */}
           {transaction.status !== 'lunas' && (
             <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
+              <CardHeader className="pt-6 pb-3">
+                <CardTitle className="flex items-center gap-2 text-base">
                   <CreditCard className="h-5 w-5" />
                   Proses Pembayaran
                 </CardTitle>
-                <CardDescription>
+                <CardDescription className="mt-1">
                   Sisa pembayaran: Rp {getRemainingAmount().toLocaleString('id-ID')}
                 </CardDescription>
               </CardHeader>

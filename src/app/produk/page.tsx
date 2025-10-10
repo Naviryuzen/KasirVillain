@@ -229,6 +229,7 @@ export default function ProdukPage() {
         <ResponsivePageHeader
           title="Produk"
           description="Kelola inventori produk Anda"
+          className="px-0.5"
           actions={
             <>
               <SyncStatus />

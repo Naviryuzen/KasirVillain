@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
-import { Calendar, Download, TrendingUp, Package, Users, DollarSign, Edit, Trash2 } from 'lucide-react';
+import { Calendar, Download, TrendingUp, Package, Users, DollarSign, Edit, Trash2, Loader2 } from 'lucide-react';
 import { Transaction, TransactionItem, Product, Service, Customer, Payment } from '@/types';
 import { syncDb } from '@/lib/db/sync-wrapper';
 import { toast } from 'sonner';
@@ -15,6 +15,7 @@ import { SyncStatus } from '@/components/sync/sync-status';
 import { TransactionEditDialog } from '@/components/transaction-edit-dialog';
 import { DeleteWarningDialog } from '@/components/ui/delete-warning-dialog';
 import { ResponsiveLayout, ResponsivePageHeader, ResponsiveSection, ResponsiveCard, ResponsiveGrid, ResponsiveTable } from '@/components/layout/responsive-layout';
+import { generatePDFReport, ReportData } from '@/lib/pdf/pdf-generator';
 
 export default function LaporanPage() {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
@@ -41,6 +42,7 @@ export default function LaporanPage() {
     transactionNumber: null
   });
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isGeneratingPDF, setIsGeneratingPDF] = useState(false);
 
   // Load data from database
   useEffect(() => {
@@ -313,9 +315,119 @@ export default function LaporanPage() {
   };
 
   // Handle download report
-  const handleDownloadReport = () => {
-    // In a real implementation, this would generate and download a report
-    toast.info('Fitur unduh laporan akan segera tersedia');
+  const handleDownloadReport = async () => {
+    setIsGeneratingPDF(true);
+    
+    try {
+      // Prepare date range string
+      let dateRangeStr = '';
+      const now = new Date();
+      
+      switch (dateFilter) {
+        case 'today':
+          dateRangeStr = now.toLocaleDateString('id-ID', {
+            day: 'numeric',
+            month: 'long',
+            year: 'numeric'
+          });
+          break;
+        case '7days':
+          dateRangeStr = `${new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toLocaleDateString('id-ID', {
+            day: 'numeric',
+            month: 'long',
+            year: 'numeric'
+          })} - ${now.toLocaleDateString('id-ID', {
+            day: 'numeric',
+            month: 'long',
+            year: 'numeric'
+          })}`;
+          break;
+        case '30days':
+          dateRangeStr = `${new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toLocaleDateString('id-ID', {
+            day: 'numeric',
+            month: 'long',
+            year: 'numeric'
+          })} - ${now.toLocaleDateString('id-ID', {
+            day: 'numeric',
+            month: 'long',
+            year: 'numeric'
+          })}`;
+          break;
+        case '90days':
+          dateRangeStr = `${new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000).toLocaleDateString('id-ID', {
+            day: 'numeric',
+            month: 'long',
+            year: 'numeric'
+          })} - ${now.toLocaleDateString('id-ID', {
+            day: 'numeric',
+            month: 'long',
+            year: 'numeric'
+          })}`;
+          break;
+        case 'custom':
+          if (customStartDate && customEndDate) {
+            dateRangeStr = `${new Date(customStartDate).toLocaleDateString('id-ID', {
+              day: 'numeric',
+              month: 'long',
+              year: 'numeric'
+            })} - ${new Date(customEndDate).toLocaleDateString('id-ID', {
+              day: 'numeric',
+              month: 'long',
+              year: 'numeric'
+            })}`;
+          } else {
+            dateRangeStr = '7 Hari Terakhir';
+          }
+          break;
+        default:
+          dateRangeStr = '7 Hari Terakhir';
+      }
+      
+      // Prepare report data
+      const reportData: ReportData = {
+        title: 'Laporan Penjualan',
+        dateRange: dateRangeStr,
+        stats: {
+          totalRevenue: stats.totalRevenue,
+          totalTransactions: stats.totalTransactions,
+          paidTransactions: stats.paidTransactions,
+          unpaidTransactions: stats.unpaidTransactions,
+          partialTransactions: stats.partialTransactions
+        },
+        topProducts: topProducts.map(p => ({
+          name: p.name,
+          quantity: p.quantity,
+          revenue: p.revenue
+        })),
+        topServices: topServices.map(s => ({
+          name: s.name,
+          quantity: s.quantity,
+          revenue: s.revenue
+        })),
+        transactions: filteredTransactions.slice(0, 50).map(t => ({
+          nomor_transaksi: t.nomor_transaksi,
+          tanggal: new Date(t.tanggal).toLocaleDateString('id-ID', {
+            day: 'numeric',
+            month: 'short',
+            year: 'numeric'
+          }),
+          pelanggan: getCustomerName(t.customer_id),
+          total: t.total_harga,
+          status: t.status === 'lunas' ? 'Lunas' :
+                  t.status === 'belum_dibayar' ? 'Belum Dibayar' :
+                  t.status === 'kurang_bayar' ? 'Kurang Bayar' : t.status
+        }))
+      };
+      
+      // Generate and download PDF
+      await generatePDFReport(reportData);
+      toast.success('Laporan PDF berhasil diunduh');
+    } catch (error) {
+      console.error('Error generating PDF:', error);
+      toast.error('Gagal menghasilkan laporan PDF');
+    } finally {
+      setIsGeneratingPDF(false);
+    }
   };
 
   // Handle edit transaction
@@ -500,13 +612,26 @@ export default function LaporanPage() {
       <ResponsivePageHeader
         title="Laporan"
         description="Analisis penjualan dan transaksi"
+        className="px-0.5"
         actions={
           <>
             <SyncStatus />
-            <Button onClick={handleDownloadReport} className="responsive-button">
-              <Download className="mr-2 h-4 w-4" />
-              <span className="hidden sm:inline">Unduh Laporan</span>
-              <span className="sm:hidden">Unduh</span>
+            <Button
+              onClick={handleDownloadReport}
+              className="responsive-button"
+              disabled={isGeneratingPDF}
+            >
+              {isGeneratingPDF ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <Download className="mr-2 h-4 w-4" />
+              )}
+              <span className="hidden sm:inline">
+                {isGeneratingPDF ? 'Menghasilkan...' : 'Unduh Laporan'}
+              </span>
+              <span className="sm:hidden">
+                {isGeneratingPDF ? 'Meng...' : 'Unduh'}
+              </span>
             </Button>
           </>
         }
@@ -514,7 +639,7 @@ export default function LaporanPage() {
 
       {/* Date and Status Filters */}
       <ResponsiveCard>
-        <CardHeader className="pb-3">
+        <CardHeader className="pb-3 flex flex-row items-center justify-between">
           <CardTitle className="responsive-text">Filter</CardTitle>
         </CardHeader>
         <CardContent>

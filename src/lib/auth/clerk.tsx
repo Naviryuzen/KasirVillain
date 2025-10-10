@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { ClerkProvider, useUser, useClerk, useAuth } from '@clerk/nextjs';
+import type { UserResource } from '@clerk/types';
 import { useRouter, usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { syncManager } from '@/lib/sync/sync-manager';
@@ -15,6 +16,47 @@ export const clerkConfig = {
   signInForceRedirectUrl: '/role-selection',
   signUpForceRedirectUrl: '/role-selection',
 };
+
+async function resolveTenantId(user: UserResource, token: string): Promise<string | null> {
+  const metadataTenantId = user.publicMetadata?.tenant_id;
+  if (typeof metadataTenantId === 'string' && metadataTenantId.length > 0) {
+    return metadataTenantId;
+  }
+
+  try {
+    const response = await fetch('/api/user', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        clerkUserId: user.id,
+        email: user.primaryEmailAddress?.emailAddress ?? '',
+        name: user.fullName ?? user.firstName ?? 'User',
+      }),
+    });
+
+    if (!response.ok) {
+      console.error('Failed to resolve tenant ID:', response.statusText);
+      return null;
+    }
+
+    const payload = (await response.json()) as { tenantId?: unknown };
+    const tenantId = typeof payload.tenantId === 'string' && payload.tenantId.length > 0
+      ? payload.tenantId
+      : null;
+
+    if (!tenantId) {
+      console.error('Tenant ID missing from /api/user response', payload);
+    }
+
+    return tenantId;
+  } catch (error) {
+    console.error('Error resolving tenant ID:', error);
+    return null;
+  }
+}
 
 // Component to handle authentication state
 export function AuthStateManager() {
@@ -36,10 +78,13 @@ export function AuthStateManager() {
           const token = await getToken();
           
           if (token) {
-            // Extract tenant_id from user metadata or create a new tenant
-            // This is a simplified approach - in a real app, you'd have proper tenant management
-            const tenantId = (user.publicMetadata.tenant_id as string) || user.id;
-            
+            const tenantId = await resolveTenantId(user, token);
+
+            if (!tenantId) {
+              console.error('Failed to resolve tenant ID. Sync cannot proceed.');
+              return;
+            }
+
             console.log('🔐 User signed in, setting up auth context:', {
               userId: user.id,
               tenantId,

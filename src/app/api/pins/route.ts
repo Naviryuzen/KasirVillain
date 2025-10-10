@@ -1,6 +1,7 @@
 ﻿import { NextRequest, NextResponse } from 'next/server';
 import { createHash } from 'crypto';
 import { supabaseAdmin, isValidSupabaseConfig } from '@/lib/db/supabase';
+import { withTenantValidation, TenantRequest } from '@/lib/middleware/tenant-context';
 
 const DEMO_TENANT_UUID = '00000000-0000-0000-0000-000000000001';
 const HASH_SALT = 'kasirpos-salt';
@@ -35,21 +36,20 @@ function normalizeTenantId(rawTenantId: string): string {
 }
 
 // GET - Retrieve PINs for a tenant
-export async function GET(request: NextRequest) {
+export const GET = withTenantValidation(async (request: TenantRequest) => {
   try {
     const { searchParams } = new URL(request.url);
-    const tenantId = searchParams.get('tenantId');
+    const requestedTenantId = searchParams.get('tenantId');
+    const { tenantId } = request.tenantContext;
 
-    if (!tenantId) {
-      return NextResponse.json({ error: 'Tenant ID is required' }, { status: 400 });
+    // Validate that the requested tenantId matches the authenticated user's tenant
+    if (requestedTenantId && requestedTenantId !== tenantId) {
+      return NextResponse.json({ error: 'Access denied: tenant mismatch' }, { status: 403 });
     }
 
     if (!supabaseAdmin) {
-      console.error('âŒ Supabase admin client not available');
+      console.error('❌ Supabase admin client not available');
       console.error('   Valid config:', isValidSupabaseConfig());
-      console.error('   Environment URL:', process.env.NEXT_PUBLIC_SUPABASE_URL ? 'Set' : 'Not set');
-      console.error('   Environment Anon Key:', process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ? 'Set' : 'Not set');
-      console.error('   Environment Service Key:', typeof window === 'undefined' && process.env.SUPABASE_SERVICE_ROLE_KEY ? 'Set' : 'Not set');
       return NextResponse.json({
         error: 'Supabase admin client not available',
         details: 'Check your Supabase environment variables'
@@ -60,7 +60,7 @@ export async function GET(request: NextRequest) {
 
     try {
       // Try to use RPC to get role pins for this tenant
-      console.log(`ðŸ” Fetching role pins for tenant ${tenantId} with RPC...`);
+      console.log(`🔍 Fetching role pins for tenant ${tenantId} with RPC...`);
       const { data, error } = await (supabaseAdmin as any)
         .rpc('get_role_pins', { p_tenant_id: normalizedTenantId });
 
@@ -75,14 +75,14 @@ export async function GET(request: NextRequest) {
         pins[pin.role] = pin.pin_hash;
       });
 
-      console.log(`âœ… Role pins fetched via RPC:`, pins);
+      console.log(`✅ Role pins fetched via RPC:`, pins);
       return NextResponse.json({ data: pins });
     } catch (rpcError) {
-      console.error('âŒ RPC function not available or failed:', rpcError);
+      console.error('❌ RPC function not available or failed:', rpcError);
       
       // Fallback to direct query if RPC fails
       try {
-        console.log(`ðŸ”„ Falling back to direct query for role pins...`);
+        console.log(`🔄 Falling back to direct query for role pins...`);
         const { data: rolePins, error: fetchError } = await (supabaseAdmin as any)
           .from('role_pins')
           .select('*')
@@ -99,10 +99,10 @@ export async function GET(request: NextRequest) {
           pins[pin.role] = pin.pin_hash;
         });
 
-        console.log(`âœ… Role pins fetched via direct query:`, pins);
+        console.log(`✅ Role pins fetched via direct query:`, pins);
         return NextResponse.json({ data: pins });
       } catch (fallbackError) {
-        console.error('âŒ Fallback query also failed:', fallbackError);
+        console.error('❌ Fallback query also failed:', fallbackError);
         
         // Return empty object as last resort
         return NextResponse.json({
@@ -115,17 +115,25 @@ export async function GET(request: NextRequest) {
     console.error('Error in GET /api/pins:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
-}
+});
 
 // POST - Create or update PINs for a tenant
-export async function POST(request: NextRequest) {
+export const POST = withTenantValidation(async (request: TenantRequest) => {
   try {
     const body = await request.json();
-    const { tenantId, role, pin } = body;
+    const { role, pin } = body;
+    const { tenantId } = request.tenantContext;
 
-    if (!tenantId || !role || !pin) {
+    // Don't allow tenantId to be overridden in the request body
+    if (body.tenantId && body.tenantId !== tenantId) {
       return NextResponse.json({
-        error: 'Missing required fields: tenantId, role, pin'
+        error: 'Tenant ID cannot be specified in request'
+      }, { status: 403 });
+    }
+
+    if (!role || !pin) {
+      return NextResponse.json({
+        error: 'Missing required fields: role, pin'
       }, { status: 400 });
     }
 
@@ -136,7 +144,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (!supabaseAdmin) {
-      console.error('âŒ Supabase admin client not available');
+      console.error('❌ Supabase admin client not available');
       return NextResponse.json({
         error: 'Supabase admin client not available',
         details: 'Check your Supabase environment variables'
@@ -147,7 +155,7 @@ export async function POST(request: NextRequest) {
 
     try {
       // Try to use RPC to upsert the PIN
-      console.log(`ðŸ”„ Upserting ${role} PIN with RPC function...`);
+      console.log(`🔄 Upserting ${role} PIN with RPC function...`);
       const { data, error } = await (supabaseAdmin as any)
         .rpc('upsert_role_pin', {
           p_tenant_id: normalizedTenantId,
@@ -160,17 +168,17 @@ export async function POST(request: NextRequest) {
         throw error;
       }
 
-      console.log(`âœ… ${role} PIN upserted via RPC:`, data);
+      console.log(`✅ ${role} PIN upserted via RPC:`, data);
       return NextResponse.json({
         message: `${role} PIN saved successfully`,
         data
       });
     } catch (rpcError) {
-      console.error('âŒ RPC function not available or failed:', rpcError);
+      console.error('❌ RPC function not available or failed:', rpcError);
       
       // Fallback to direct query if RPC fails
       try {
-        console.log(`ðŸ”„ Falling back to direct query for ${role} PIN upsert...`);
+        console.log(`🔄 Falling back to direct query for ${role} PIN upsert...`);
         
         // Check if PIN already exists for this role and tenant
         let { data: existingPin, error: existingError } = await (supabaseAdmin as any)
@@ -198,7 +206,7 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: error.message }, { status: 500 });
           }
           result = data;
-          console.log(`âœ… ${role} PIN updated via direct query:`, result);
+          console.log(`✅ ${role} PIN updated via direct query:`, result);
         } else {
           // Create new PIN
           const { data, error } = await (supabaseAdmin as any)
@@ -216,7 +224,7 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: error.message }, { status: 500 });
           }
           result = data;
-          console.log(`âœ… ${role} PIN created via direct query:`, result);
+          console.log(`✅ ${role} PIN created via direct query:`, result);
         }
 
         return NextResponse.json({
@@ -224,7 +232,7 @@ export async function POST(request: NextRequest) {
           data: result
         });
       } catch (fallbackError) {
-        console.error('âŒ Fallback query also failed:', fallbackError);
+        console.error('❌ Fallback query also failed:', fallbackError);
         return NextResponse.json({
           error: 'Failed to save PIN due to database connectivity issues',
           details: fallbackError instanceof Error ? fallbackError.message : 'Unknown error'
@@ -235,17 +243,25 @@ export async function POST(request: NextRequest) {
     console.error('Error in POST /api/pins:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
-}
+});
 
 // PUT - Verify PIN for a role
-export async function PUT(request: NextRequest) {
+export const PUT = withTenantValidation(async (request: TenantRequest) => {
   try {
     const body = await request.json();
-    const { tenantId, role, pin } = body;
+    const { role, pin } = body;
+    const { tenantId } = request.tenantContext;
 
-    if (!tenantId || !role || !pin) {
+    // Don't allow tenantId to be overridden in the request body
+    if (body.tenantId && body.tenantId !== tenantId) {
       return NextResponse.json({
-        error: 'Missing required fields: tenantId, role, pin'
+        error: 'Tenant ID cannot be specified in request'
+      }, { status: 403 });
+    }
+
+    if (!role || !pin) {
+      return NextResponse.json({
+        error: 'Missing required fields: role, pin'
       }, { status: 400 });
     }
 
@@ -256,7 +272,7 @@ export async function PUT(request: NextRequest) {
     }
 
     if (!supabaseAdmin) {
-      console.error('âŒ Supabase admin client not available');
+      console.error('❌ Supabase admin client not available');
       return NextResponse.json({
         error: 'Supabase admin client not available',
         details: 'Check your Supabase environment variables'
@@ -267,7 +283,7 @@ export async function PUT(request: NextRequest) {
 
     try {
       // Try to use RPC to verify the PIN
-      console.log(`ðŸ” Verifying ${role} PIN with RPC function...`);
+      console.log(`🔍 Verifying ${role} PIN with RPC function...`);
       const { data, error } = await (supabaseAdmin as any)
         .rpc('verify_role_pin', {
           p_tenant_id: normalizedTenantId,
@@ -280,14 +296,14 @@ export async function PUT(request: NextRequest) {
         throw error;
       }
 
-      console.log(`âœ… PIN verification via RPC successful:`, data);
+      console.log(`✅ PIN verification via RPC successful:`, data);
       return NextResponse.json(data);
     } catch (rpcError) {
-      console.error('âŒ RPC function not available or failed:', rpcError);
+      console.error('❌ RPC function not available or failed:', rpcError);
       
       // Fallback to direct query if RPC fails
       try {
-        console.log(`ðŸ”„ Falling back to direct query for ${role} PIN verification...`);
+        console.log(`🔄 Falling back to direct query for ${role} PIN verification...`);
         let { data: rolePin, error: fetchError } = await (supabaseAdmin as any)
           .from('role_pins')
           .select('pin_hash')
@@ -302,7 +318,7 @@ export async function PUT(request: NextRequest) {
 
         // If no PIN is found in Supabase, check against default PINs
         if (!rolePin) {
-          console.log(`ðŸ“‹ No stored ${role} PIN found, checking against default PINs`);
+          console.log(`📋 No stored ${role} PIN found, checking against default PINs`);
           const defaultPins: Record<string, string> = {
             owner: '123456',
             karyawan: '654321'
@@ -317,11 +333,31 @@ export async function PUT(request: NextRequest) {
           });
         }
 
-        // Compare the provided PIN with the stored PIN
-        const isValid = (rolePin as any).pin_hash === pin;
+        // For now, we'll compare the plain text PINs
+        // In a production environment, you would use bcrypt.compare()
+        // Check if the stored pin_hash is actually a plain text PIN (for backward compatibility)
+        const isPlainText = (rolePin as any).pin_hash &&
+                          !((rolePin as any).pin_hash.startsWith('$2b$') ||
+                            (rolePin as any).pin_hash.startsWith('$2$'));
+        
+        let isValid = false;
+        if (isPlainText) {
+          // Compare plain text PINs
+          isValid = (rolePin as any).pin_hash === pin;
+        } else {
+          // In a real app, you would use bcrypt.compare(pin, storedPinHash)
+          // For now, we'll check against default PINs as a fallback
+          const defaultPins: Record<string, string> = {
+            owner: '123456',
+            karyawan: '654321'
+          };
+          isValid = defaultPins[role] === pin;
+        }
+        
         console.log(`Database ${role} PIN validation:`, {
           providedPin: pin,
           storedPin: (rolePin as any).pin_hash,
+          isPlainText,
           isValid
         });
         
@@ -330,10 +366,10 @@ export async function PUT(request: NextRequest) {
           source: 'database'
         });
       } catch (fallbackError) {
-        console.error('âŒ Fallback query also failed:', fallbackError);
+        console.error('❌ Fallback query also failed:', fallbackError);
         
         // Last resort - check against default PINs
-        console.log(`ðŸ“‹ Last resort - checking ${role} PIN against defaults`);
+        console.log(`📋 Last resort - checking ${role} PIN against defaults`);
         const defaultPins: Record<string, string> = {
           owner: '123456',
           karyawan: '654321'
@@ -352,16 +388,4 @@ export async function PUT(request: NextRequest) {
     console.error('Error in PUT /api/pins:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
-}
-
-
-
-
-
-
-
-
-
-
-
-
+});

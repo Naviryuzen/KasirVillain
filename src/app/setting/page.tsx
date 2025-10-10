@@ -870,6 +870,7 @@ export default function SettingPage() {
         <ResponsivePageHeader
           title="Pengaturan"
           description="Kelola preferensi dan konfigurasi aplikasi"
+          className="px-0.5"
           actions={
             <div className="flex gap-2">
               <Button
@@ -878,12 +879,12 @@ export default function SettingPage() {
                   try {
                     const syncMgr = syncManager();
                     const currentTenantId = syncMgr.getTenantId();
-                    
+                   
                     if (!currentTenantId) {
                       toast.error('Tenant ID tidak tersedia');
                       return;
                     }
-                    
+                   
                     // Mark form as clean before manual reload
                     setIsFormDirty(false);
                     await loadSettings({ isManual: true, skipToast: false }); // Pass true to indicate manual load

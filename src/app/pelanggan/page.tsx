@@ -192,6 +192,7 @@ export default function PelangganPage() {
         <ResponsivePageHeader
           title="Pelanggan"
           description="Kelola daftar pelanggan Anda"
+          className="px-0.5"
           actions={
             <>
               <SyncStatus />
